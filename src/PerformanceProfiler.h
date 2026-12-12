@@ -213,11 +213,17 @@ struct SectionTimer {
   LONGLONG lastTicks = 0;
   LONGLONG minTicks = LLONG_MAX;
   LONGLONG maxTicks = 0;
+  double emaTicks = 0.0;
   UINT64 callCount = 0;
 
   void RecordTicks(LONGLONG ticks) {
     totalTicks += ticks;
     lastTicks = ticks;
+    if (callCount == 0) {
+      emaTicks = static_cast<double>(ticks);
+    } else {
+      emaTicks = (emaTicks * 0.85) + (static_cast<double>(ticks) * 0.15);
+    }
     if (ticks < minTicks)
       minTicks = ticks;
     if (ticks > maxTicks)
@@ -225,11 +231,24 @@ struct SectionTimer {
     callCount++;
   }
 
+  float GetAvgMs(double ticksPerMs) const {
+    if (callCount == 0 || ticksPerMs <= 0.0)
+      return 0.0f;
+    return static_cast<float>(emaTicks / ticksPerMs);
+  }
+
+  float GetMaxMs(double ticksPerMs) const {
+    if (callCount == 0 || ticksPerMs <= 0.0)
+      return 0.0f;
+    return static_cast<float>(static_cast<double>(maxTicks) / ticksPerMs);
+  }
+
   void Reset() {
     totalTicks = 0;
     lastTicks = 0;
     minTicks = LLONG_MAX;
     maxTicks = 0;
+    emaTicks = 0.0;
     callCount = 0;
   }
 };
@@ -445,10 +464,15 @@ public:
 
   static inline void UpdateWindowsState(bool fullscreenPaused,
                                         bool batteryPaused, bool sessionPaused,
-                                        bool hidden, bool onBattery) {
+                                        bool hidden, bool onBattery,
+                                        int targetFps = 60, int refreshHz = 60,
+                                        int numMonitors = 1, int screenW = 0,
+                                        int screenH = 0) {
     if (!IsEnabled())
       return;
-    UpdateWindowsStateImpl(fullscreenPaused, batteryPaused, sessionPaused, hidden, onBattery);
+    UpdateWindowsStateImpl(fullscreenPaused, batteryPaused, sessionPaused,
+                           hidden, onBattery, targetFps, refreshHz, numMonitors,
+                           screenW, screenH);
   }
 
   static inline void UpdateResourceStats(int textures, int swapChains,
@@ -479,7 +503,10 @@ private:
   static void RecordVideoMetadataImpl(int w, int h, const wchar_t *codecStr,
                                       float fps);
   static void UpdateWindowsStateImpl(bool fullscreenPaused, bool batteryPaused,
-                                     bool sessionPaused, bool hidden, bool onBattery);
+                                     bool sessionPaused, bool hidden,
+                                     bool onBattery, int targetFps,
+                                     int refreshHz, int numMonitors,
+                                     int screenW, int screenH);
   static void UpdateResourceStatsImpl(int textures, int swapChains,
                                       int mediaEngines, int videoSurfaces,
                                       int liveComObjects);

@@ -2,7 +2,7 @@
 // @id              live-video-wallpaper
 // @name            Live Video Wallpaper
 // @description     Play MP4 videos as your Windows desktop wallpaper using hardware-accelerated Media Foundation rendering with a built-in runtime performance profiler (`Ctrl+Alt+D` to toggle HUD).
-// @version         1.1.1
+// @version         1.2
 // @author          AKS HAY
 // @github          https://github.com/sysakshay
 // @license         GPL-3.0
@@ -2071,7 +2071,8 @@ bool IsDesktopFullyCovered(bool forceCheck = false) {
     bool foregroundFullscreen = false;
     if (foreground && hwnd == foreground && hwnd != GetDesktopWindow()) {
       HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-      MONITORINFO mi = {sizeof(mi)};
+      MONITORINFO mi = {};
+      mi.cbSize = sizeof(mi);
       if (GetMonitorInfoW(mon, &mi) &&
           wr.left <= mi.rcMonitor.left + 4 &&
           wr.top <= mi.rcMonitor.top + 4 &&

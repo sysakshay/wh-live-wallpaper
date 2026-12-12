@@ -44,7 +44,6 @@ int s_stackDepth = 0;
 // Frame timing state
 LONGLONG s_frameStartTicks = 0;
 DWORD s_currentFrameNum = 0;
-LONGLONG s_lastLogTicks = 0;
 LONGLONG s_lastCPUCheckTicks = 0;
 LONGLONG s_lastTickRateWindowTicks = 0;
 UINT32 s_tickCallCountInWindow = 0;
@@ -203,7 +202,6 @@ void Profiler::Initialize(ID3D11Device *device, IDXGISwapChain *swapChain) {
 
   LARGE_INTEGER now;
   QueryPerformanceCounter(&now);
-  s_lastLogTicks = now.QuadPart;
   s_lastCPUCheckTicks = now.QuadPart;
 
   FILETIME ftCreation, ftExit, ftKernel, ftUser;
@@ -326,14 +324,6 @@ void Profiler::EndFrameImpl() {
                           !s_gpuStats.presentationLimited);
   s_gpuStats.idle = (!s_gpuStats.decodeLimited && !s_gpuStats.presentationLimited &&
                      !s_gpuStats.saturated);
-
-  // Periodic 5-second logging trigger
-  if (GetMode() == ProfilerMode::OverlayAndLogging &&
-      now.QuadPart - s_lastLogTicks >=
-          static_cast<LONGLONG>(s_qpcFreq.QuadPart * 5)) {
-    LogStatistics(false);
-    s_lastLogTicks = now.QuadPart;
-  }
 }
 
 void Profiler::BeginSectionImpl(const char *name) {
@@ -418,7 +408,7 @@ void Profiler::RecordPresentImpl(HRESULT hr, double durationMs) {
   s_gpuStats.presentLatencyMs = static_cast<float>(durationMs);
 }
 
-void Profiler::RecordTransferImpl(HRESULT hr, double durationMs) {
+void Profiler::RecordTransferImpl(HRESULT hr) {
   if (SUCCEEDED(hr)) {
     s_renderStats.successfulTransfer++;
   } else {
@@ -916,79 +906,4 @@ void Profiler::DrawOverlay(HWND hwnd, ID3D11Texture2D *targetTexture) {
   if (s_ticksPerMs > 0.0) {
     s_lastHudDrawMs = static_cast<float>((hudEnd.QuadPart - hudStart.QuadPart) / s_ticksPerMs);
   }
-}
-
-void Profiler::LogStatistics(bool force) {
-  if (!force && GetMode() != ProfilerMode::OverlayAndLogging)
-    return;
-
-  const wchar_t *cpuStatus =
-      s_cpuStats.explorerProcessPct < 1.0f
-          ? L"Excellent"
-          : (s_cpuStats.explorerProcessPct < 3.0f
-                 ? L"Good"
-                 : (s_cpuStats.explorerProcessPct < 5.0f ? L"Warning"
-                                                         : L"Poor/Alert"));
-  const wchar_t *frameStatus =
-      s_renderStats.cpuRenderTimeMs < 4.0f
-          ? L"Excellent"
-          : (s_renderStats.cpuRenderTimeMs < 10.0f
-                 ? L"Good"
-                 : (s_renderStats.cpuRenderTimeMs < 16.67f ? L"Warning"
-                                                           : L"Poor/Alert"));
-  const wchar_t *memStatus =
-      (s_memStats.workingSetBytes / (1024 * 1024)) < 120
-          ? L"Excellent"
-          : ((s_memStats.workingSetBytes / (1024 * 1024)) < 200
-                 ? L"Good"
-                 : ((s_memStats.workingSetBytes / (1024 * 1024)) < 350
-                        ? L"Warning"
-                        : L"Poor/Alert"));
-
-  float minFps = (s_history60.GetMax() > 0.0f) ? (1000.0f / s_history60.GetMax()) : 0.0f;
-  float maxFps = (s_history60.GetMin() > 0.0f) ? (1000.0f / s_history60.GetMin()) : 0.0f;
-
-  Wh_Log(L"=== [PERFORMANCE PROFILER 5-SECOND SUMMARY] ===");
-  Wh_Log(L"FPS: Live %.1f | Avg %.1f | Min %.1f | Max %.1f | Target %.0f",
-         s_renderStats.actualFPS, s_renderStats.averageFPS, minFps, maxFps,
-         s_renderStats.targetFPS);
-  Wh_Log(L"Pipeline: %.2f ms [%s] | Frame Pace Avg %.2f ms (P95 %.2f | P99 %.2f)",
-         s_renderStats.cpuRenderTimeMs, frameStatus,
-         s_renderStats.avgFrameTimeMs, s_renderStats.p95FrameTimeMs,
-         s_renderStats.p99FrameTimeMs);
-  Wh_Log(L"CPU Utilization: Explorer %.2f %% [%s] | Wallpaper Thread %.2f %% | "
-         L"Peak %.2f %%",
-         s_cpuStats.explorerProcessPct, cpuStatus,
-         s_cpuStats.wallpaperThreadPct, s_cpuStats.peakPct);
-  Wh_Log(
-      L"Memory: Explorer WS %llu MB [%s] | Commit %llu MB | Dedicated VRAM "
-      L"%llu MB | Shared GPU %llu MB",
-      s_memStats.workingSetBytes / (1024 * 1024), memStatus,
-      s_memStats.commitSizeBytes / (1024 * 1024),
-      s_gpuStats.dedicatedVRAMBytes / (1024 * 1024),
-      s_gpuStats.sharedGPUBytes / (1024 * 1024));
-  Wh_Log(
-      L"Health & Errors: Device Lost %u | Resets %u | MF Errors %u | Reloads "
-      L"%u | Over-budget %llu",
-      s_deviceHealth.dxgiDeviceLostCount, s_deviceHealth.dxgiResetCount,
-      s_deviceHealth.mfErrorCount, s_deviceHealth.reloadCount,
-      s_renderStats.missedFrames);
-
-  if (s_renderStats.cpuRenderTimeMs > 16.67f) {
-    Wh_Log(L"[ALERT] Pipeline time exceeds 16.67 ms budget (%.2f ms)!",
-           s_renderStats.cpuRenderTimeMs);
-  }
-  if (s_cpuStats.explorerProcessPct > 5.0f) {
-    Wh_Log(L"[ALERT] Explorer CPU utilization exceeds 5.0 %% (%.2f %%)!",
-           s_cpuStats.explorerProcessPct);
-  }
-  if (s_memStats.continuousGrowthWarning) {
-    Wh_Log(L"[ALERT] Continuous memory growth detected! Check for resource "
-           L"leaks.");
-  }
-  if (s_deviceHealth.dxgiDeviceLostCount > 0) {
-    Wh_Log(L"[ALERT] DXGI device loss events occurred (%u total).",
-           s_deviceHealth.dxgiDeviceLostCount);
-  }
-  Wh_Log(L"===============================================");
 }

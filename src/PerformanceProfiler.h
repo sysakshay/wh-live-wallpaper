@@ -94,9 +94,8 @@ template <typename T> struct ComPtr {
 // Profiler Operating Modes
 // ----------------------------------------------------------------------------
 enum class ProfilerMode {
-  Disabled = 0,          // Absolutely zero overhead (single relaxed branch check)
-  Overlay = 1,           // Live on-screen statistics and bottleneck analysis
-  OverlayAndLogging = 2  // Live overlay plus detailed 5-second periodic logs
+  Disabled = 0, // Zero overhead (single relaxed atomic check)
+  Overlay = 1   // Live on-screen statistics and bottleneck analysis
 };
 
 // ----------------------------------------------------------------------------
@@ -152,26 +151,6 @@ public:
         m = values[i];
     }
     return m;
-  }
-
-  // Computes statistical percentile (0.0 to 1.0, e.g. 0.95 for 95th percentile).
-  // Computes statistical percentile (0.0 to 1.0, e.g. 0.95 for 95th percentile).
-  // Uses a stack-allocated buffer when count > 0 to avoid heap allocations.
-  float GetPercentile(float p) const {
-    if (count == 0)
-      return 0.0f;
-    if (count == 1)
-      return values[0];
-
-    float temp[Capacity];
-    for (size_t i = 0; i < count; ++i) {
-      temp[i] = values[i];
-    }
-    size_t idx = static_cast<size_t>(p * (count - 1));
-    if (idx >= count)
-      idx = count - 1;
-    std::nth_element(temp, temp + idx, temp + count);
-    return temp[idx];
   }
 
   // Computes two statistical percentiles in a single sorting pass to avoid
@@ -254,23 +233,6 @@ struct SectionTimer {
 };
 
 // ----------------------------------------------------------------------------
-// Frame Breakdown Record
-// Captures exact timing split for each individual rendered frame.
-// ----------------------------------------------------------------------------
-struct FrameRecord {
-  DWORD frameNumber = 0;
-  float totalFrameTimeMs = 0.0f;
-  float decodeMs = 0.0f;
-  float transferMs = 0.0f;
-  float gpuCopyMs = 0.0f;
-  float presentMs = 0.0f;
-  float occlusionMs = 0.0f;
-  float windowEnumMs = 0.0f;
-  float batteryMs = 0.0f;
-  float miscMs = 0.0f;
-};
-
-// ----------------------------------------------------------------------------
 // Comprehensive Diagnostic State Structs
 // ----------------------------------------------------------------------------
 
@@ -279,19 +241,11 @@ struct CPUStats {
   float wallpaperThreadPct = 0.0f;
   float averagePct = 0.0f;
   float peakPct = 0.0f;
-  float minPct = 0.0f;
-  float pct5s = 0.0f;
-  float pct60s = 0.0f;
 };
 
 struct GPUStats {
-  float engineUtilizationPct = 0.0f;
-  float decodePct = 0.0f;
-  float processingPct = 0.0f;
-  float copyPct = 0.0f;
   UINT64 dedicatedVRAMBytes = 0;
   UINT64 sharedGPUBytes = 0;
-  UINT64 committedBytes = 0;
   float frameTimeMs = 0.0f;
   float presentLatencyMs = 0.0f;
   bool idle = false;
@@ -302,13 +256,9 @@ struct GPUStats {
 
 struct MemoryStats {
   UINT64 workingSetBytes = 0;
-  UINT64 privateBytes = 0;
   UINT64 commitSizeBytes = 0;
-  UINT64 pagedPoolBytes = 0;
-  UINT64 nonPagedPoolBytes = 0;
   UINT64 peakWorkingSetBytes = 0;
   UINT64 peakCommitBytes = 0;
-  float allocationRateKbps = 0.0f;
   bool continuousGrowthWarning = false;
 };
 
@@ -317,28 +267,18 @@ struct VideoStats {
   int height = 0;
   float fps = 0.0f;
   wchar_t codec[32] = L"Unknown";
-  float playbackSpeed = 1.0f;
-  UINT64 framesDecoded = 0;
-  UINT64 framesRendered = 0;
-  UINT64 framesDropped = 0;
-  UINT64 decodeFailures = 0;
-  UINT64 transferFailures = 0;
 };
 
 struct RenderingStats {
   float targetFPS = 60.0f;
   float actualFPS = 0.0f;
   float averageFPS = 0.0f;
-  float minFPS = 0.0f;
-  float maxFPS = 0.0f;
   float avgFrameTimeMs = 0.0f;
   float worstFrameTimeMs = 0.0f;
   float bestFrameTimeMs = 0.0f;
   float p99FrameTimeMs = 0.0f;
   float p95FrameTimeMs = 0.0f;
-  float frameJitterMs = 0.0f;
   UINT64 missedFrames = 0;
-  UINT64 skippedFrames = 0;
   UINT64 successfulPresent = 0;
   UINT64 failedPresent = 0;
   UINT64 successfulTransfer = 0;
@@ -353,16 +293,12 @@ struct DeviceHealth {
   UINT32 mfErrorCount = 0;
   UINT32 recoveryCount = 0;
   UINT32 reloadCount = 0;
-  UINT32 swapChainRecreationCount = 0;
   UINT32 resizeCount = 0;
-  UINT32 powerStateChangeCount = 0;
   UINT32 displayChangeCount = 0;
-  UINT32 videoReloadCount = 0;
 };
 
 struct WindowsState {
   int batteryPct = -1; // -1 if on desktop / no battery
-  bool isCharging = true;
   bool fullscreenPauseActive = false;
   bool batteryPauseActive = false;
   bool sessionPauseActive = false;
@@ -370,8 +306,6 @@ struct WindowsState {
   int refreshRate = 60;
   int screenWidth = 0;
   int screenHeight = 0;
-  int virtualDesktopWidth = 0;
-  int virtualDesktopHeight = 0;
   int numMonitors = 1;
 };
 
@@ -443,10 +377,10 @@ public:
     RecordPresentImpl(hr, durationMs);
   }
 
-  static inline void RecordTransfer(HRESULT hr, double durationMs) {
+  static inline void RecordTransfer(HRESULT hr) {
     if (!IsEnabled())
       return;
-    RecordTransferImpl(hr, durationMs);
+    RecordTransferImpl(hr);
   }
 
   static inline void RecordEvent(const wchar_t *eventName) {
@@ -488,7 +422,6 @@ public:
   // Diagnostics Rendering & Output
   // --------------------------------------------------------------------------
   static void DrawOverlay(HWND hwnd, ID3D11Texture2D *targetTexture);
-  static void LogStatistics(bool force = false);
 
 private:
   static std::atomic<ProfilerMode> g_mode;
@@ -498,7 +431,7 @@ private:
   static void BeginSectionImpl(const char *name);
   static void EndSectionImpl(const char *name);
   static void RecordPresentImpl(HRESULT hr, double durationMs);
-  static void RecordTransferImpl(HRESULT hr, double durationMs);
+  static void RecordTransferImpl(HRESULT hr);
   static void RecordEventImpl(const wchar_t *eventName);
   static void RecordVideoMetadataImpl(int w, int h, const wchar_t *codecStr,
                                       float fps);

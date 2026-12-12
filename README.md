@@ -58,7 +58,7 @@ Enable **Cycle this wallpaper automatically** in Settings (active only when a fo
 | **🖥️ Display & Scaling** | `Fill` / `Cover` / `Fit` + `Span` / `Clone` | Per-monitor aspect scaling in `Clone`, or one continuous video in `Span` |
 | **🔊 Audio** | Mute toggle, Volume (`0%`–`100%`) | Restores mute/volume state automatically when unpausing |
 | **⚡ Power & Performance** | Target FPS (`Monitor` / `60` / `30` / `15`), Battery mode, Occlusion rate | Pauses on fullscreen apps, battery (optional), and lock/RDP |
-| **⌨️ Shortcuts & Menu** | Hotkey toggles + Explorer right-click menu | Optional *"Set as live wallpaper"* verb (`HKCU`, cleaned up on mod unload) |
+| **⌨️ Shortcuts & Menu** | Hotkey toggles + Explorer right-click menu | Optional *"Set as live wallpaper"* verb (virtualized in Explorer, no registry writes) |
 
 ---
 

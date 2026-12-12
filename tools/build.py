@@ -198,11 +198,8 @@ class ModBuilder:
                         f"File not found among project sources in {self.src_dir}."
                     )
 
-                # Check if it's a header or helper cpp
                 if inc_basename.endswith((".h", ".hpp", ".hxx")):
-                    if inc_basename in self.emitted_headers:
-                        output_lines.append(f"// [Deduplicated] #include \"{inc_name}\" (already included)")
-                    else:
+                    if inc_basename not in self.emitted_headers:
                         self.emitted_headers.add(inc_basename)
                         header_body = self.process_file_content(inc_basename, stack)
                         header_block = (
@@ -215,11 +212,8 @@ class ModBuilder:
                             f"//////////////////////////////////////////////////////////\n"
                         )
                         output_lines.append(header_block)
-                else:
-                    # Including a .cpp file locally
-                    output_lines.append(f"// [Deduplicated/Concatenated] #include \"{inc_name}\" (concatenated by build script)")
             elif re.match(r'^\s*#pragma\s+once\s*$', line):
-                output_lines.append("// #pragma once (header guard handled by build engine)")
+                continue
             else:
                 output_lines.append(line)
 

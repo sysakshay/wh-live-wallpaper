@@ -2348,9 +2348,7 @@ LRESULT CALLBACK WallpaperWndProc(HWND hwnd, UINT msg, WPARAM wParam,
     } else if (wParam == kOcclusionTimerId) {
       g_player->CheckLoadTimeout();
       CheckBatteryState();
-  if (GetSystemMetrics(SM_REMOTESESSION) != 0 && g_player) {
-    g_player->SetPausedForRemote(true);
-  }
+      g_player->SetPausedForRemote(GetSystemMetrics(SM_REMOTESESSION) != 0);
       if (!g_wallpaperHidden && !g_player->pausedForBattery &&
           !g_player->pausedForSession) {
         bool covered = IsDesktopFullyCovered();
@@ -2452,11 +2450,10 @@ LRESULT CALLBACK WallpaperWndProc(HWND hwnd, UINT msg, WPARAM wParam,
       Wh_Log(L"WallpaperWndProc: WM_POWERBROADCAST (wParam=0x%04lX)",
              (unsigned long)wParam);
       CheckBatteryState();
-  if (GetSystemMetrics(SM_REMOTESESSION) != 0 && g_player) {
-    g_player->SetPausedForRemote(true);
-  }
-      if (g_player)
+      if (g_player) {
+        g_player->SetPausedForRemote(GetSystemMetrics(SM_REMOTESESSION) != 0);
         g_player->OnSystemResume();
+      }
     }
     return TRUE;
   }
@@ -2512,8 +2509,9 @@ LRESULT CALLBACK WallpaperWndProc(HWND hwnd, UINT msg, WPARAM wParam,
         g_player->SetPausedForLock(false);
       } else if (wParam == WTS_REMOTE_CONNECT) {
         g_player->SetPausedForRemote(true);
-      } else if (wParam == WTS_REMOTE_DISCONNECT) {
-        g_player->SetPausedForRemote(false);
+      } else if (wParam == WTS_REMOTE_DISCONNECT ||
+                 wParam == WTS_CONSOLE_CONNECT) {
+        g_player->SetPausedForRemote(GetSystemMetrics(SM_REMOTESESSION) != 0);
       }
     }
     return 0;
@@ -4027,8 +4025,8 @@ bool CreateWallpaperWindow() {
            (unsigned long)GetLastError());
   }
   CheckBatteryState();
-  if (GetSystemMetrics(SM_REMOTESESSION) != 0 && g_player) {
-    g_player->SetPausedForRemote(true);
+  if (g_player) {
+    g_player->SetPausedForRemote(GetSystemMetrics(SM_REMOTESESSION) != 0);
   }
 
   if (!g_hWinEventHook) {

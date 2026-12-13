@@ -691,6 +691,8 @@ struct VideoPlayer {
   bool pausedForFullscreen = false;
   bool pausedForBattery = false;
   bool pausedForSession = false;
+  bool pausedForLock = false;
+  bool pausedForRemote = false;
   DWORD loadStartTickMs = 0;
   DWORD lastLoadRetryTickMs = 0;
   DWORD canPlayTickMs = 0;
@@ -1163,7 +1165,8 @@ struct VideoPlayer {
     UpdatePlaybackState();
   }
 
-  void SetPausedForSession(bool paused) {
+  void UpdateSessionPauseFlag() {
+    bool paused = pausedForLock || pausedForRemote;
     if (paused == pausedForSession)
       return;
     pausedForSession = paused;
@@ -1173,6 +1176,20 @@ struct VideoPlayer {
       Wh_Log(L"VideoPlayer::SetPausedForSession: unpausing");
     }
     UpdatePlaybackState();
+  }
+
+  void SetPausedForLock(bool paused) {
+    if (paused == pausedForLock)
+      return;
+    pausedForLock = paused;
+    UpdateSessionPauseFlag();
+  }
+
+  void SetPausedForRemote(bool paused) {
+    if (paused == pausedForRemote)
+      return;
+    pausedForRemote = paused;
+    UpdateSessionPauseFlag();
   }
 
   void OnSystemResume() {
@@ -1641,6 +1658,8 @@ struct VideoPlayer {
     pausedForFullscreen = false;
     pausedForBattery = false;
     pausedForSession = false;
+    pausedForLock = false;
+    pausedForRemote = false;
     loadStartTickMs = 0;
     canPlayTickMs = 0;
     transferMode = TransferMode::Unknown;
@@ -2329,6 +2348,9 @@ LRESULT CALLBACK WallpaperWndProc(HWND hwnd, UINT msg, WPARAM wParam,
     } else if (wParam == kOcclusionTimerId) {
       g_player->CheckLoadTimeout();
       CheckBatteryState();
+  if (GetSystemMetrics(SM_REMOTESESSION) != 0 && g_player) {
+    g_player->SetPausedForRemote(true);
+  }
       if (!g_wallpaperHidden && !g_player->pausedForBattery &&
           !g_player->pausedForSession) {
         bool covered = IsDesktopFullyCovered();
@@ -2430,6 +2452,9 @@ LRESULT CALLBACK WallpaperWndProc(HWND hwnd, UINT msg, WPARAM wParam,
       Wh_Log(L"WallpaperWndProc: WM_POWERBROADCAST (wParam=0x%04lX)",
              (unsigned long)wParam);
       CheckBatteryState();
+  if (GetSystemMetrics(SM_REMOTESESSION) != 0 && g_player) {
+    g_player->SetPausedForRemote(true);
+  }
       if (g_player)
         g_player->OnSystemResume();
     }
@@ -2481,10 +2506,14 @@ LRESULT CALLBACK WallpaperWndProc(HWND hwnd, UINT msg, WPARAM wParam,
   case WM_WTSSESSION_CHANGE: {
     Wh_Log(L"WallpaperWndProc: WM_WTSSESSION_CHANGE wParam=%lu", (unsigned long)wParam);
     if (g_player) {
-      if (wParam == WTS_SESSION_LOCK || wParam == WTS_REMOTE_CONNECT) {
-        g_player->SetPausedForSession(true);
-      } else if (wParam == WTS_SESSION_UNLOCK || wParam == WTS_REMOTE_DISCONNECT) {
-        g_player->SetPausedForSession(false);
+      if (wParam == WTS_SESSION_LOCK) {
+        g_player->SetPausedForLock(true);
+      } else if (wParam == WTS_SESSION_UNLOCK) {
+        g_player->SetPausedForLock(false);
+      } else if (wParam == WTS_REMOTE_CONNECT) {
+        g_player->SetPausedForRemote(true);
+      } else if (wParam == WTS_REMOTE_DISCONNECT) {
+        g_player->SetPausedForRemote(false);
       }
     }
     return 0;
@@ -3998,6 +4027,9 @@ bool CreateWallpaperWindow() {
            (unsigned long)GetLastError());
   }
   CheckBatteryState();
+  if (GetSystemMetrics(SM_REMOTESESSION) != 0 && g_player) {
+    g_player->SetPausedForRemote(true);
+  }
 
   if (!g_hWinEventHook) {
     g_hWinEventHook = SetWinEventHook(
@@ -4158,7 +4190,8 @@ DWORD WINAPI WallpaperThreadProc(LPVOID) {
             Wh_Log(L"WallpaperThreadProc: SetWinEventHook succeeded on retry");
           }
         }
-        if (g_player && g_player->pausedForSession) {
+        if (g_player && g_player->pausedForLock &&
+            !GetSystemMetrics(SM_REMOTESESSION)) {
           LPWSTR wtsBuf = nullptr;
           DWORD wtsBytes = 0;
           if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,
@@ -4170,8 +4203,8 @@ DWORD WINAPI WallpaperThreadProc(LPVOID) {
               if (info->Level == 1 &&
                   info->Data.WTSInfoExLevel1.SessionFlags ==
                       WTS_SESSIONSTATE_UNLOCK) {
-                Wh_Log(L"WallpaperThreadProc: watchdog detected unlocked session while pausedForSession=1; resuming");
-                g_player->SetPausedForSession(false);
+                Wh_Log(L"WallpaperThreadProc: watchdog detected unlocked session while pausedForLock=1; resuming");
+                g_player->SetPausedForLock(false);
               }
             }
             WTSFreeMemory(wtsBuf);
